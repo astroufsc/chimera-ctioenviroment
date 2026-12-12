@@ -1,165 +1,106 @@
-import logging
-import time
+# SPDX-FileCopyrightText: 2015-present William Schoenell <wschoenell@gmail.com>
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The Blanco telescope weather station, from the BECS database.
 
-import numpy as np
-import sqlalchemy
-from astropy import units
-from astropy.units import imperial
-from chimera.core.exceptions import OptionConversionException
-from chimera.core.lock import lock
-from chimera.instruments.weatherstation import WeatherBase
-from chimera.interfaces.weatherstation import WSValue, WeatherTemperature, WeatherHumidity, WeatherPressure, WeatherWind
-from chimera.util.image import ImageUtil
+Not verified against the database since the port to Python 3.
+"""
+
+import math
+
+from chimera.core.exceptions import ChimeraException
+from chimera.instruments.weatherstation import WeatherStationBase
+from chimera.interfaces.weatherstation import (
+    WeatherHumidity,
+    WeatherPressure,
+    WeatherTemperature,
+    WeatherWind,
+)
+
+from chimera_ctioenviroment.instruments.becs import BECSReader, as_float, as_utc
+
+MPH = 0.44704  # m/s
+
+# pressure unit -> Pa
+PRESSURE_UNITS = {"hPa": 100.0, "mbar": 100.0, "mmHg": 133.322387415, "Pa": 1.0}
 
 
-class CTIOWeather(WeatherBase, WeatherTemperature, WeatherHumidity, WeatherPressure, WeatherWind):
-    __config__ = {"model": "CTIO BLANCO telescope weather station",
-                  "check_interval": 3 * 60,  # in seconds
-                  "uri": "mysql://user:password@host/database/",
-                  }
+def check_pressure_unit(unit):
+    if unit not in PRESSURE_UNITS:
+        raise ChimeraException(
+            f"pressure_unit {unit!r} is not one of {', '.join(PRESSURE_UNITS)}"
+        )
+
+
+def dew_point(temperature, humidity):
+    """
+    Dew point in Celsius via the Arden Buck equation
+    (https://en.wikipedia.org/wiki/Dew_point).
+    """
+    b, c, d = 18.678, 257.14, 235.5
+    if not humidity > 0:
+        return math.nan  # log(0) at 0 %RH, and no reading at all
+    t = temperature
+    gamma = math.log(humidity / 100.0 * math.exp((b - t / d) * (t / (c + t))))
+    return c * gamma / (b - gamma)
+
+
+class CTIOWeather(
+    BECSReader,
+    WeatherStationBase,
+    WeatherTemperature,
+    WeatherHumidity,
+    WeatherPressure,
+    WeatherWind,
+):
+    QUERY = (
+        "select time, temp, hum, pres, wdir, wspeed from weather"
+        " order by time DESC LIMIT 1"
+    )
+
+    __config__ = {
+        "model": "CTIO BLANCO telescope weather station",
+        "check_interval": 3 * 60,  # seconds between two queries
+        "uri": None,  # mysql://user:password@host/database
+        "timeout": 10.0,  # seconds to connect and to read
+        # unit of the pres column: hPa (about 780 at the summit), not mmHg
+        "pressure_unit": "hPa",
+    }
 
     def __init__(self):
-
-        WeatherBase.__init__(self)
-
-        self._last_check = 0
-        self._time_ws = None
-
-        # logging.
-        # put every logger on behalf of chimera's logger so
-        # we can easily setup levels on all our parts
-        logName = self.__module__
-        if not logName.startswith("chimera."):
-            logName = "chimera." + logName + " (%s)" % logName
-
-        self.log = logging.getLogger(logName)
+        super().__init__()
+        self._values = {}
 
     def __start__(self):
-        self.engine = sqlalchemy.create_engine(self['uri'])
+        check_pressure_unit(self["pressure_unit"])
+        super().__start__()
 
-    def _get_mysql(self):
-        '''
-        Connect to the CTIO database and get the weather data.
-        :return: Weather station raw measurements: date_time, temp, hum, wind_speed, wind_dir, pressure
-        '''
+    def _update(self, row):
+        self._values = {
+            "temperature": as_float(row["temp"]),
+            "humidity": as_float(row["hum"]),
+            "pressure": as_float(row["pres"]) * PRESSURE_UNITS[self["pressure_unit"]],
+            "wind_speed": as_float(row["wspeed"]) * MPH,
+            "wind_direction": as_float(row["wdir"]),
+        }
+        self._row_time = as_utc(row["time"])
 
-        self.log.debug("Querying BLANCO meteo station...")
-        try:
-            connection = self.engine.connect()
-        except Exception, e:
-            self.log.error('Error connecting to URI %s: %s' % (self["uri"], e))
-            return False
+    def _value(self, name):
+        return self._values.get(name, math.nan)
 
-        result = connection.execute("select time, temp, hum, pres, wdir, wspeed"
-                                    "  from weather"
-                                    "  order by time DESC"
-                                    "  LIMIT 1")
-        row = result.fetchone()
+    def temperature(self):
+        return self._value("temperature")
 
-        connection.close()
-        return row["time"], row["temp"], row["hum"], row["wspeed"], row["wdir"], row["pres"]
+    def dew_point(self):
+        return dew_point(self.temperature(), self.humidity())
 
-    @lock
-    def _check(self):
-        if time.time() >= self._last_check + self["check_interval"]:
-            try:
-                time_ws, temp_out, hum_out, wind_speed, wind_dir, pressure = self._get_mysql()
-            except TypeError:
-                return False
-            self._time_ws = time_ws
-            self._temperature = float(temp_out)
-            self._humidity = float(hum_out)
-            self._wind_speed = float(wind_speed)
-            self._wind_dir = float(wind_dir)
-            self._pressure = float(pressure)
-            self._last_check = time.time()
-            return True
-        else:
-            return True
+    def humidity(self):
+        return self._value("humidity")
 
-    def obs_time(self):
-        ''' Returns a string with UT date/time of the meteorological observation
-        '''
-        return self._time_ws
+    def pressure(self):
+        return self._value("pressure")
 
-    def humidity(self, unit_out=units.pct):
+    def wind_speed(self):
+        return self._value("wind_speed")
 
-        if unit_out not in self.__accepted_humidity_units__:
-            raise OptionConversionException("Invalid humidity unit %s." % unit_out)
-
-        if self._check():
-            return WSValue(self.obs_time(), self._convert_units(self._humidity, units.pct, unit_out), unit_out)
-        else:
-            return False
-
-    def temperature(self, unit_out=units.Celsius):
-
-        if unit_out not in self.__accepted_temperature_units__:
-            raise OptionConversionException("Invalid temperature unit %s." % unit_out)
-
-        if self._check():
-            return WSValue(self.obs_time(), self._convert_units(self._temperature, units.Celsius, unit_out), unit_out)
-        else:
-            return False
-
-    def wind_speed(self, unit_out=units.meter / units.second):
-
-        if self._check():
-            return WSValue(self.obs_time(), self._convert_units(self._wind_speed, (imperial.mile / units.hour), unit_out),
-                           unit_out)
-        else:
-            return False
-
-    def wind_direction(self, unit_out=units.degree):
-
-        if self._check():
-            return WSValue(self.obs_time(), self._convert_units(self._wind_dir, units.deg, unit_out), unit_out)
-        else:
-            return False
-
-    def dew_point(self, unit_out=units.Celsius):
-        '''
-        Calculates dew point according to the  Arden Buck equation (https://en.wikipedia.org/wiki/Dew_point).
-
-        :param unit_out:
-        :return:
-        '''
-
-        b = 18.678
-        c = 257.14  # Celsius
-        d = 235.5  # Celsius
-
-        gamma_m = lambda T, RH: np.log(RH / 100. * np.exp((b - T / d) * (T / (c + T))))
-        Tdp = lambda T, RH: c * gamma_m(T, RH) / (b - gamma_m(T, RH))
-
-        return WSValue(self.obs_time(),
-                       self._convert_units(Tdp(self.temperature(units.deg_C).value,
-                                               self.humidity(units.pct).value),
-                                           units.Celsius, unit_out), unit_out)
-
-    def pressure(self, unit_out=units.Pa):
-        if self._check():
-            return WSValue(self.obs_time(), self._convert_units(self._pressure, units.cds.mmHg, unit_out), unit_out)
-        else:
-            return False
-
-    def getMetadata(self, request):
-
-        if not self._check():
-            return []
-
-        return [('ENVMOD', str(self['model']), 'Weather station Model'),
-                ('ENVTEM', self.temperature(unit_out=units.deg_C).value, '[degC] Weather station temperature'),
-                ('ENVDEW', self.dew_point(unit_out=units.deg_C).value, '[degC] Weather station dew point temperature'),
-                ('ENVHUM', self.humidity(unit_out=units.pct).value, '[%] Weather station relative humidity'),
-                ('ENVWIN', self.wind_speed(unit_out=units.m / units.s).value, '[m/s] Weather station wind speed'),
-                ('ENVDIR', self.wind_direction(unit_out=units.deg).value, '[deg] Weather station wind direction'),
-                ('ENVPRE', self.pressure(unit_out=units.cds.mmHg).value, '[mmHg] Weather station air pressure'),
-                ('ENVDAT', ImageUtil.formatDate(self.obs_time()), 'UT time of the meteo observation')
-                ]
-
-
-if __name__ == '__main__':
-    test = CTIOWeather()
-    test.__start__()
-    print test.getMetadata(None)
+    def wind_direction(self):
+        return self._value("wind_direction")

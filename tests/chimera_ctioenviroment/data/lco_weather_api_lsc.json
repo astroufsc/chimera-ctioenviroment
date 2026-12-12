@@ -1,0 +1,31 @@
+{
+  "_about": "Shaped as the Python 2 LCOGTWeather parsed the API: per datumname, a list of records, newest last; TimeStamp is UT. Not a recording: the values are made up, except the transparency of 48.53, which the legacy supervisor logged.",
+  "Weather Humidity Value": [
+    {"TimeStamp": "2026/12/10 03:12:00", "TimeStampMeasured": "2026/12/10 03:12:00", "Value": 24.0, "ValueString": "24.0"},
+    {"TimeStamp": "2026/12/10 03:14:00", "TimeStampMeasured": "2026/12/10 03:14:00", "Value": 23.5, "ValueString": "23.5"}
+  ],
+  "Weather Air Temperature Value": [
+    {"TimeStamp": "2026/12/10 03:12:00", "TimeStampMeasured": "2026/12/10 03:12:00", "Value": 12.6, "ValueString": "12.6"},
+    {"TimeStamp": "2026/12/10 03:14:00", "TimeStampMeasured": "2026/12/10 03:14:00", "Value": 12.4, "ValueString": "12.4"}
+  ],
+  "Weather Wind Speed Value": [
+    {"TimeStamp": "2026/12/10 03:12:00", "TimeStampMeasured": "2026/12/10 03:12:00", "Value": 4.8, "ValueString": "4.8"},
+    {"TimeStamp": "2026/12/10 03:14:00", "TimeStampMeasured": "2026/12/10 03:14:00", "Value": 5.1, "ValueString": "5.1"}
+  ],
+  "Weather Wind Direction Value": [
+    {"TimeStamp": "2026/12/10 03:12:00", "TimeStampMeasured": "2026/12/10 03:12:00", "Value": 205.0, "ValueString": "205.0"},
+    {"TimeStamp": "2026/12/10 03:14:00", "TimeStampMeasured": "2026/12/10 03:14:00", "Value": 210.0, "ValueString": "210.0"}
+  ],
+  "Weather Dew Point Value": [
+    {"TimeStamp": "2026/12/10 03:12:00", "TimeStampMeasured": "2026/12/10 03:12:00", "Value": -8.9, "ValueString": "-8.9"},
+    {"TimeStamp": "2026/12/10 03:14:00", "TimeStampMeasured": "2026/12/10 03:14:00", "Value": -9.6, "ValueString": "-9.6"}
+  ],
+  "Weather Barometric Pressure Value": [
+    {"TimeStamp": "2026/12/10 03:12:00", "TimeStampMeasured": "2026/12/10 03:12:00", "Value": 585.3, "ValueString": "585.3"},
+    {"TimeStamp": "2026/12/10 03:14:00", "TimeStampMeasured": "2026/12/10 03:14:00", "Value": 585.2, "ValueString": "585.2"}
+  ],
+  "Boltwood Transparency Measure": [
+    {"TimeStamp": "2026/12/10 03:13:00", "TimeStampMeasured": "2026/12/10 03:13:00", "Value": 47.9, "ValueString": "47.9"},
+    {"TimeStamp": "2026/12/10 03:14:30", "TimeStampMeasured": "2026/12/10 03:14:30", "Value": 48.53, "ValueString": "48.53"}
+  ]
+}
